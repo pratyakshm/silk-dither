@@ -67,8 +67,13 @@ function resolveDuotoneColors(settings: DitherRenderSettings): {
   return duotoneColors[settings.duotonePreset];
 }
 
-function hasFinishEffects(settings: DitherRenderSettings): boolean {
+function hasFinishEffects(
+  settings: DitherRenderSettings,
+  streakImage: CanvasImageSource | null = null,
+): boolean {
   return (
+    streakImage !== null ||
+    settings.chromaSplit > 0 ||
     settings.duotonePreset !== "off" ||
     settings.finishGlow > 0 ||
     settings.finishGrain > 0 ||
@@ -136,12 +141,60 @@ function writeNoiseTile(canvas: HTMLCanvasElement, seed: number, scale: number):
   context.putImageData(image, 0, 0);
 }
 
+/** Blend used to lay the streak layer over the dither. */
+const streakBlendMode: GlobalCompositeOperation = "screen";
+
+/** Whole-pixel R offset for the chroma split (B uses the negation). */
+export function getChromaSplitOffset(
+  settings: Pick<DitherRenderSettings, "chromaAngle" | "chromaSplit">,
+  width: number,
+  height: number,
+): { x: number; y: number } {
+  if (settings.chromaSplit <= 0) return { x: 0, y: 0 };
+  const distance = (settings.chromaSplit / 100) * 0.006 * Math.max(width, height);
+  const angle = (settings.chromaAngle * Math.PI) / 180;
+  return {
+    x: Math.round(Math.cos(angle) * distance) || 0,
+    y: Math.round(Math.sin(angle) * distance) || 0,
+  };
+}
+
+/** Draws source shifted by (x, y) and stretches its edge pixels over the uncovered strips. */
+function drawShiftedClamped(
+  context: CanvasRenderingContext2D,
+  source: CanvasImageSource,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): void {
+  context.drawImage(source, 0, 0, width, height, x, y, width, height);
+  if (x > 0) context.drawImage(source, 0, 0, 1, height, 0, y, x, height);
+  if (x < 0) context.drawImage(source, width - 1, 0, 1, height, width + x, y, -x, height);
+  if (y > 0) context.drawImage(source, 0, 0, width, 1, x, 0, width, y);
+  if (y < 0) context.drawImage(source, 0, height - 1, width, 1, x, height + y, width, -y);
+  if (x !== 0 && y !== 0) {
+    context.drawImage(
+      source,
+      x > 0 ? 0 : width - 1,
+      y > 0 ? 0 : height - 1,
+      1,
+      1,
+      x > 0 ? 0 : width + x,
+      y > 0 ? 0 : height + y,
+      Math.abs(x),
+      Math.abs(y),
+    );
+  }
+}
+
 export class DitherRenderEngine {
   private readonly preparedCanvas = createCanvas();
   private readonly sampleCanvas = createCanvas();
   private overlayCanvas = createCanvas();
   private spareOverlayCanvas = createCanvas();
   private readonly scratchCanvas = createCanvas();
+  private readonly chromaCanvas = createCanvas();
   private readonly noiseTile = createCanvas(64, 64);
   private readonly grainTile = createCanvas(96, 96);
   private preparedKey = "";
@@ -166,12 +219,14 @@ export class DitherRenderEngine {
     settings: DitherRenderSettings,
     width: number,
     height: number,
+    sourceRevision = 0,
   ): void {
     const usesTone = hasToneEffects(settings);
     const sourceSize = sourceImage ? getCanvasImageSourceSize(sourceImage) : null;
     const preparedWidth = sourceSize ? Math.min(width, sourceSize.width) : width;
     const preparedHeight = sourceSize ? Math.min(height, sourceSize.height) : height;
     const key = stableSettingsKey([
+      sourceRevision,
       usesTone ? preparedWidth : 0,
       usesTone ? preparedHeight : 0,
       settings.toneBrightness,
@@ -207,9 +262,17 @@ export class DitherRenderEngine {
     settings: DitherRenderSettings,
     dimensions: DrawDitherOutputOptions,
   ): string {
-    const { cssHeight, cssWidth, pixelHeight, pixelWidth, renderMode = "preview" } = dimensions;
+    const {
+      cssHeight,
+      cssWidth,
+      pixelHeight,
+      pixelWidth,
+      renderMode = "preview",
+      sourceRevision = 0,
+    } = dimensions;
     return stableSettingsKey([
       this.preparedRevision,
+      sourceRevision,
       cssHeight,
       cssWidth,
       pixelHeight,
@@ -225,6 +288,14 @@ export class DitherRenderEngine {
       settings.asciiMode,
       settings.asciiGlyphs,
       settings.asciiCustomGlyphs,
+      settings.palette.join(","),
+      settings.palettePaper,
+      settings.bayerMatrix,
+      settings.bayerCell,
+      settings.bayerGap,
+      settings.bayerShape,
+      settings.bayerBias,
+      settings.sourceMode,
     ]);
   }
 
@@ -287,7 +358,14 @@ export class DitherRenderEngine {
       const sampleContext = get2dContext(this.sampleCanvas, true);
       if (sampleContext) {
         clearContext(sampleContext, plan.sampleWidth, plan.sampleHeight);
+        sampleContext.save();
+        if (settings.style === "palette-bayer") {
+          // Average each cell instead of point-sampling it.
+          sampleContext.imageSmoothingEnabled = true;
+          sampleContext.imageSmoothingQuality = "high";
+        }
         sampleContext.drawImage(preparedSource, 0, 0, plan.sampleWidth, plan.sampleHeight);
+        sampleContext.restore();
         const snapshot = sampleContext.getImageData(0, 0, plan.sampleWidth, plan.sampleHeight);
         return {
           contextScaleX: plan.contextScaleX,
@@ -581,17 +659,91 @@ export class DitherRenderEngine {
     context.restore();
   }
 
+  private applyStreaks(
+    context: CanvasRenderingContext2D,
+    streakImage: CanvasImageSource | null,
+    width: number,
+    height: number,
+  ): void {
+    if (!streakImage) return;
+    context.save();
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    // The streak layer carries its own alpha; "screen" lifts beige toward light
+    // pastel rainbow without blowing out to white like "lighter" does.
+    context.globalAlpha = 1;
+    context.globalCompositeOperation = streakBlendMode;
+    context.filter = "none";
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(streakImage, 0, 0, width, height);
+    context.restore();
+  }
+
+  /**
+   * RGB channel split along chromaAngle: red shifts forward, blue backward, green
+   * stays. Channels are isolated with multiply fills and summed with "lighter".
+   * Shifted layers repeat their edge pixels so the borders don't pick up a tint.
+   */
+  private applyChromaSplit(
+    context: CanvasRenderingContext2D,
+    settings: DitherRenderSettings,
+    width: number,
+    height: number,
+  ): void {
+    const offset = getChromaSplitOffset(settings, width, height);
+    if (offset.x === 0 && offset.y === 0) return;
+
+    ensureCanvasSize(this.scratchCanvas, width, height);
+    ensureCanvasSize(this.chromaCanvas, width, height);
+    const original = get2dContext(this.scratchCanvas);
+    const channel = get2dContext(this.chromaCanvas);
+    if (!original || !channel) return;
+
+    clearContext(original, width, height);
+    original.drawImage(context.canvas, 0, 0, width, height, 0, 0, width, height);
+
+    const channels = [
+      { color: "#ff0000", x: offset.x, y: offset.y },
+      { color: "#00ff00", x: 0, y: 0 },
+      { color: "#0000ff", x: -offset.x, y: -offset.y },
+    ] as const;
+
+    clearContext(context, width, height);
+    for (const { color, x, y } of channels) {
+      clearContext(channel, width, height);
+      channel.save();
+      channel.imageSmoothingEnabled = false;
+      drawShiftedClamped(channel, this.scratchCanvas, x, y, width, height);
+      channel.globalCompositeOperation = "multiply";
+      channel.fillStyle = color;
+      channel.fillRect(0, 0, width, height);
+      channel.globalCompositeOperation = "destination-in";
+      channel.drawImage(this.scratchCanvas, 0, 0, width, height, 0, 0, width, height);
+      channel.restore();
+
+      context.save();
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.globalAlpha = 1;
+      context.globalCompositeOperation = "lighter";
+      context.drawImage(this.chromaCanvas, 0, 0, width, height, 0, 0, width, height);
+      context.restore();
+    }
+  }
+
   private applyFinish(
     context: CanvasRenderingContext2D,
     settings: DitherRenderSettings,
     width: number,
     height: number,
     resolutionScale = 1,
+    streakImage: CanvasImageSource | null = null,
   ): void {
-    if (!hasFinishEffects(settings)) {
+    if (!hasFinishEffects(settings, streakImage)) {
       return;
     }
 
+    this.applyStreaks(context, streakImage, width, height);
+    this.applyChromaSplit(context, settings, width, height);
     this.applyDuotone(context, settings, width, height);
     this.applyGlow(context, settings.finishGlow, width, height, resolutionScale);
     this.applyTexture(context, settings, width, height);
@@ -606,6 +758,8 @@ export class DitherRenderEngine {
     renderMode = "preview",
     settings,
     sourceImage = null,
+    sourceRevision = 0,
+    streakImage = null,
     targetContext,
   }: DrawDitherOutputOptions): void {
     const options = {
@@ -616,6 +770,8 @@ export class DitherRenderEngine {
       renderMode,
       settings,
       sourceImage,
+      sourceRevision,
+      streakImage,
       targetContext,
     };
     this.prepareSourcePhase(options);
@@ -627,11 +783,12 @@ export class DitherRenderEngine {
     pixelWidth,
     settings,
     sourceImage = null,
+    sourceRevision = 0,
   }: DrawDitherOutputOptions): void {
     const width = Math.max(1, Math.round(pixelWidth));
     const height = Math.max(1, Math.round(pixelHeight));
     this.ensureOutputSurfaces(width, height);
-    this.prepareSource(sourceImage, settings, width, height);
+    this.prepareSource(sourceImage, settings, width, height, sourceRevision);
   }
 
   renderEffectPhase({
@@ -642,6 +799,8 @@ export class DitherRenderEngine {
     renderMode = "preview",
     settings,
     sourceImage = null,
+    sourceRevision = 0,
+    streakImage = null,
     targetContext,
   }: DrawDitherOutputOptions): void {
     const width = Math.max(1, Math.round(pixelWidth));
@@ -654,6 +813,8 @@ export class DitherRenderEngine {
       renderMode,
       settings,
       sourceImage,
+      sourceRevision,
+      streakImage,
       targetContext,
     });
   }
@@ -675,6 +836,7 @@ export class DitherRenderEngine {
     pixelHeight,
     pixelWidth,
     settings,
+    streakImage = null,
     targetContext,
   }: DrawDitherOutputOptions): DitherDrawResult {
     const width = Math.max(1, Math.round(pixelWidth));
@@ -685,6 +847,7 @@ export class DitherRenderEngine {
       width,
       height,
       cssWidth > 0 ? width / cssWidth : 1,
+      streakImage,
     );
     if (settings.includeBackground) {
       targetContext.save();

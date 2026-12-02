@@ -1,13 +1,24 @@
+import { ditherDefaultValues } from "./dither-defaults";
 import {
   ditherAsciiGlyphSets,
   ditherAsciiModes,
+  ditherBayerMatrixSizes,
   ditherBlendModes,
+  ditherDotShapes,
   ditherDuotonePresets,
   ditherEffectStyles,
+  ditherGapFills,
+  ditherPalettePresets,
+  ditherSourceModes,
   type DitherImageExportFormat,
+  type DitherPaletteColors,
+  type DitherPalettePreset,
   type DitherRenderSettings,
+  type SilkFieldSettings,
+  type StreakSettings,
 } from "./dither-types";
 import { clamp } from "./dither-utils";
+import { resolvePalette } from "./palette-presets";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -42,10 +53,67 @@ function asHexColor(value: unknown, fallback: string): string {
   return fallback;
 }
 
+function readSilkSettings(values: Record<string, unknown>): SilkFieldSettings {
+  const d = ditherDefaultValues;
+  return {
+    angle: clamp(asNumber(values["silk.angle"], d.silkAngle), 0, 360),
+    contrast: clamp(asNumber(values["silk.contrast"], d.silkContrast), 0, 100),
+    drift: clamp(asNumber(values["silk.drift"], d.silkDrift), 0, 100),
+    folds: clamp(asNumber(values["silk.folds"], d.silkFolds), 0, 100),
+    scale: clamp(asNumber(values["silk.scale"], d.silkScale), 1, 100),
+    seed: Math.round(clamp(asNumber(values["silk.seed"], d.silkSeed), 1, 9999)),
+    softness: clamp(asNumber(values["silk.softness"], d.silkSoftness), 0, 100),
+    warp: clamp(asNumber(values["silk.warp"], d.silkWarp), 0, 100),
+  };
+}
+
+function readStreakSettings(values: Record<string, unknown>): StreakSettings {
+  const d = ditherDefaultValues;
+  return {
+    amount: clamp(asNumber(values["streak.amount"], d.streakAmount), 0, 100),
+    density: clamp(asNumber(values["streak.density"], d.streakDensity), 0, 100),
+    length: clamp(asNumber(values["streak.length"], d.streakLength), 0, 100),
+    spread: clamp(asNumber(values["streak.spread"], d.streakSpread), 0, 100),
+  };
+}
+
+function readPalette(values: Record<string, unknown>): {
+  palette: DitherPaletteColors;
+  palettePaper: string;
+  palettePreset: DitherPalettePreset;
+} {
+  const d = ditherDefaultValues;
+  const preset = asStringOption(values["palette.preset"], ditherPalettePresets, "sand");
+  const resolved = resolvePalette(preset, {
+    colors: [
+      asHexColor(values["palette.c1"], d.paletteC1.hex),
+      asHexColor(values["palette.c2"], d.paletteC2.hex),
+      asHexColor(values["palette.c3"], d.paletteC3.hex),
+      asHexColor(values["palette.c4"], d.paletteC4.hex),
+      asHexColor(values["palette.c5"], d.paletteC5.hex),
+    ],
+    paper: asHexColor(values["palette.paper"], d.palettePaper.hex),
+  });
+  return { palette: resolved.colors, palettePaper: resolved.paper, palettePreset: preset };
+}
+
 export function getDitherSettingsFromValues(
   values: Record<string, unknown>,
 ): DitherRenderSettings {
+  const d = ditherDefaultValues;
   return {
+    ...readPalette(values),
+    bayerBias: clamp(asNumber(values["bayer.bias"], d.bayerBias), -50, 50),
+    bayerCell: clamp(asNumber(values["bayer.cell"], d.bayerCell), 2, 80),
+    bayerGap: clamp(asNumber(values["bayer.gap"], d.bayerGap), 0, 70),
+    bayerGapFill: asStringOption(values["bayer.gapFill"], ditherGapFills, "posterize"),
+    bayerMatrix: asStringOption(values["bayer.matrix"], ditherBayerMatrixSizes, "4"),
+    bayerShape: asStringOption(values["bayer.shape"], ditherDotShapes, "square"),
+    chromaAngle: clamp(asNumber(values["chroma.angle"], d.chromaAngle), 0, 360),
+    chromaSplit: clamp(asNumber(values["chroma.split"], d.chromaSplit), 0, 100),
+    silk: readSilkSettings(values),
+    sourceMode: asStringOption(values["source.mode"], ditherSourceModes, "silk"),
+    streaks: readStreakSettings(values),
     asciiCustomGlyphs: String(values["effect.ascii.customGlyphs"] ?? ""),
     asciiGlyphs: asStringOption(values["effect.ascii.glyphs"], ditherAsciiGlyphSets, "classic"),
     asciiMode: asStringOption(values["effect.ascii.mode"], ditherAsciiModes, "uniform"),

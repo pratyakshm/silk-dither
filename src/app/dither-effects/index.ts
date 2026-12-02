@@ -13,6 +13,7 @@ import {
   renderPixelArt,
   renderVoxel,
 } from "./grid";
+import { createPaletteBayerPlan, renderPaletteBayer } from "./palette-bayer";
 import { createCharacterPlan, createDitherPlan, createGridPlan } from "./plans";
 import type { DitherEffectDefinition } from "./types";
 
@@ -60,6 +61,11 @@ const effectDefinitions: Record<
   },
   led: { createPlan: createGridPlan, id: "led", render: renderLed },
   lego: { createPlan: createGridPlan, id: "lego", render: renderLego },
+  "palette-bayer": {
+    createPlan: createPaletteBayerPlan,
+    id: "palette-bayer",
+    render: renderPaletteBayer,
+  },
   "noise-dither": {
     createPlan: createDitherPlan,
     id: "noise-dither",
