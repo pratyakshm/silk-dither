@@ -296,6 +296,7 @@ export class DitherRenderEngine {
       settings.bayerMatrix,
       settings.bayerCell,
       settings.bayerGap,
+      settings.bayerGapFill,
       settings.bayerShape,
       settings.bayerBias,
       settings.bayerColor,

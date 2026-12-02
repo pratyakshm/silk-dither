@@ -231,8 +231,57 @@ export async function waitForToolcraftAnimationFrames(page: Page, count: number)
   );
 }
 
+const toolcraftFieldSectionScopes = new WeakMap<Page, string>();
+
+function escapeToolcraftLabelPattern(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Locates a controls-panel section by its exact panel title. */
+export function getToolcraftControlSection(page: Page, sectionTitle: string): Locator {
+  return page.locator("section").filter({
+    has: page.locator('[data-slot="panel-title"]').filter({
+      hasText: new RegExp(`^\\s*${escapeToolcraftLabelPattern(sectionTitle)}\\s*$`),
+    }),
+  });
+}
+
+/**
+ * Runs label-based helpers inside one controls section, for labels that two
+ * sections share (for example Silk "Seed" and Pixel Effect "Seed").
+ */
+export async function withToolcraftControlSection<T>(
+  page: Page,
+  sectionTitle: string,
+  action: () => Promise<T>,
+): Promise<T> {
+  const previous = toolcraftFieldSectionScopes.get(page);
+  toolcraftFieldSectionScopes.set(page, sectionTitle);
+
+  try {
+    return await action();
+  } finally {
+    if (previous === undefined) {
+      toolcraftFieldSectionScopes.delete(page);
+    } else {
+      toolcraftFieldSectionScopes.set(page, previous);
+    }
+  }
+}
+
 export async function getToolcraftFieldByLabel(page: Page, label: string): Promise<Locator> {
-  const field = page.locator('[data-slot="field"]').filter({ hasText: new RegExp(`^${label}`) });
+  const sectionTitle = toolcraftFieldSectionScopes.get(page);
+  const root = sectionTitle ? getToolcraftControlSection(page, sectionTitle) : page;
+  const prefixed = root
+    .locator('[data-slot="field"]')
+    .filter({ hasText: new RegExp(`^${escapeToolcraftLabelPattern(label)}`) });
+  // Prefer the exact label so "Gap" does not also match a "Gap Fill" field.
+  const exact = prefixed.filter({
+    has: page.locator(
+      `[data-slot="template-field-label-text"][title="${label.replace(/"/g, '\\"')}"]`,
+    ),
+  });
+  const field = (await exact.count()) > 0 ? exact : prefixed;
   await expect(field, `Toolcraft field "${label}" should be visible`).toBeVisible();
   return field;
 }
