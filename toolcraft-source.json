@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "type": "github",
+  "repository": "https://github.com/pixel-point/toolcraft",
+  "requestedRef": null,
+  "resolvedCommit": "2aed6a0490ed26ad9bd4c6c9b7c7b95a216e20d4",
+  "path": "examples/dither-lab",
+  "cliVersion": "0.0.26",
+  "manifestVersion": 1,
+  "originalPackageName": "dither-lab"
+}
