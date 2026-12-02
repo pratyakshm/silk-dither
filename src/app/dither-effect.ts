@@ -142,7 +142,7 @@ function writeNoiseTile(canvas: HTMLCanvasElement, seed: number, scale: number):
 }
 
 /** Blend used to lay the streak layer over the dither. */
-const streakBlendMode: GlobalCompositeOperation = "screen";
+const streakBlendMode: GlobalCompositeOperation = "source-over";
 
 /** Whole-pixel R offset for the chroma split (B uses the negation). */
 export function getChromaSplitOffset(
@@ -668,8 +668,9 @@ export class DitherRenderEngine {
     if (!streakImage) return;
     context.save();
     context.setTransform(1, 0, 0, 1, 0, 0);
-    // The streak layer carries its own alpha; "screen" lifts beige toward light
-    // pastel rainbow without blowing out to white like "lighter" does.
+    // The streak layer is premultiplied pastel spectrum with its own alpha. Plain
+    // source-over lets the warm and the cool fringe both read on light beige
+    // ("screen" could only lift, so the orange side vanished on light silk).
     context.globalAlpha = 1;
     context.globalCompositeOperation = streakBlendMode;
     context.filter = "none";

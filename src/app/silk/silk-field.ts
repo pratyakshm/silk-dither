@@ -242,17 +242,42 @@ void main() {
 }
 `;
 
+/**
+ * Low-res tone pass for the streak layer: R = tone (same as the source), G = ridge light.
+ * Rendered at a fraction of the streak size; uRes is the virtual (streak) size and
+ * uFieldScale maps this pass's pixels onto it, so both passes share field coordinates.
+ */
+const TONE_FRAGMENT = `${FIELD_GLSL}
+uniform vec2 uFieldScale;
+
+void main() {
+  vec2 p = fieldCoord(gl_FragCoord.xy * uFieldScale);
+  vec2 w;
+  float lit;
+  float t = toneCurve(shadeAt(p, w, lit));
+  outColor = vec4(t, lit, 0.0, 1.0);
+}
+`;
+
 const STREAK_FRAGMENT = `${FIELD_GLSL}
 uniform float uAmount;
 uniform float uDensity;
 uniform float uLength;
 uniform float uSpread;
 uniform float uLineWidth;
+uniform sampler2D uTone;
+uniform vec2 uToneTexel;
 
-float hash1(float n, float salt) {
-  uint h = hashU(uvec2(uint(int(n) + 65536), uint(salt * 977.0) + 11u));
-  return float(h >> 8u) / 16777216.0;
-}
+const float BAND_HW = 7.5;
+const float BAND_SPREAD = 22.0;
+const float EDGE_LO = 0.03;
+const float EDGE_HI = 0.12;
+const float PATCH_THR_LO = 0.1;
+const float PATCH_THR_HI = -0.25;
+const float PASTEL = 0.12;
+const float PEAK_ALPHA = 0.5;
+const float FRINGE_TEXELS = 2.5;
+const float FRINGE_ALPHA = 0.24;
 
 vec3 spectrum(float x) {
   // Red -> violet hue ramp.
@@ -268,63 +293,92 @@ float profile(float d, float halfWidth) {
 
 void main() {
   vec2 p = fieldCoord(gl_FragCoord.xy);
-  vec2 w;
-  float lit;
-  float t = toneCurve(shadeAt(p, w, lit));
+  vec2 uv = gl_FragCoord.xy / uRes;
 
-  // Lines run along a half-warped flow coordinate: they follow the folds without curling.
-  vec2 lw = mix(flowSpace(p) - vec2(0.8 * uTime, 0.0), w, 0.5);
-  float lineFreq = mix(10.0, 44.0, uDensity);
-  float v = lw.y * lineFreq;
-  vec2 gv = vec2(dFdx(v), dFdy(v));
-  float unitsPerPx = max(length(gv), 1e-5);
-  float id = floor(v);
-  float keep = step(hash1(id, 1.0), mix(0.3, 0.95, uDensity));
-  float center = 0.5 + (hash1(id, 2.0) - 0.5) * 0.6;
-  float dPx = (fract(v) - center) / unitsPerPx;
+  // Tone and its gradient (per output pixel) from the low-res tone pass.
+  vec4 f0 = texture(uTone, uv);
+  float t = f0.r;
+  float lit = f0.g;
+  vec2 du = vec2(uToneTexel.x, 0.0);
+  vec2 dv = vec2(0.0, uToneTexel.y);
+  vec2 pxPerTexel = uRes * uToneTexel;
+  vec2 g = vec2(
+    (texture(uTone, uv + du).r - texture(uTone, uv - du).r) / (2.0 * pxPerTexel.x),
+    (texture(uTone, uv + dv).r - texture(uTone, uv - dv).r) / (2.0 * pxPerTexel.y));
+  float gl = max(length(g), 1e-6);
+  vec2 n = g / gl;
 
-  // Only keep stretches where the line runs roughly along the flow (no curls / verticals).
-  // dFdx/dFdy work in gl_FragCoord space, which is y-up like the field coordinates.
-  vec2 perpScreen = vec2(-uFlow.y, uFlow.x);
-  float align = abs(dot(gv / unitsPerPx, perpScreen));
-  float alignMask = smoothstep(0.75, 0.92, align);
+  // Band geometry (px): each spectral copy is a soft gaussian; spread fans the copies out.
+  float hw = uLineWidth * BAND_HW;
+  float spreadPx = uSpread * uLineWidth * BAND_SPREAD;
+  float reach = hw * 1.3 + 0.5 * spreadPx;
 
-  // Segments along the line.
-  float segFreq = mix(11.0, 2.0, uLength);
-  float u = lw.x * segFreq + hash1(id, 3.0) * 7.0;
-  float segId = floor(u);
-  float fu = fract(u);
-  float segKeep = step(hash1(id * 31.0 + segId, 4.0), mix(0.45, 0.85, uDensity));
-  float duty = mix(0.3, 0.85, uLength);
-  float start = hash1(id * 17.0 + segId, 5.0) * (1.0 - duty);
-  float s = (fu - start) / duty;
-  float fade = smoothstep(0.0, 0.4, s) * smoothstep(1.0, 0.6, s);
+  // Streaks sit on tone contours, i.e. along the light/dark edges of the folds.
+  float K = mix(2.0, 4.5, uDensity);
+  float v = t * K;
+  float spacing = 1.0 / (gl * K); // px between neighbouring contours
 
-  // Concentrate on bright, light-facing ridges.
-  float mask = smoothstep(0.25, 0.55, t) * (1.0 - 0.5 * smoothstep(0.9, 1.0, t))
-    * (0.5 + 0.5 * smoothstep(0.15, 0.7, lit));
+  // Only real edges: the tone must change noticeably across the band.
+  float edge = smoothstep(EDGE_LO, EDGE_HI, gl * reach * 2.0);
+  // Contours that wander across the flow (curls, verticals) are dropped.
+  float align = abs(dot(n, vec2(-uFlow.y, uFlow.x)));
+  float alignMask = smoothstep(0.62, 0.88, align);
+  float litMask = 0.3 + 0.7 * smoothstep(0.15, 0.6, lit);
+  // Contours packed tighter than the band would smear into a rainbow sheet.
+  float crowd = smoothstep(reach * 0.2, reach * 0.55, spacing);
+  float base = uAmount * edge * alignMask * litMask * crowd;
 
-  float strength = uAmount * keep * segKeep * fade * mask * alignMask * (0.6 + 0.4 * hash1(id, 6.0));
+  vec2 q = flowSpace(p) - vec2(0.8 * uTime, 0.0);
+  float sat = smoothstep(0.0, 0.25, uSpread);
 
-  // Dispersion: spectral copies of the line fan out across its width (pastel, like
-  // light split by a satin sheen), around a bright white core.
-  float hw = uLineWidth * 0.5;
-  float spreadPx = uSpread * uLineWidth * 7.0;
-  float bandHw = hw * (1.0 + 1.6 * uSpread);
-  vec3 col = vec3(0.0);
-  for (int k = 0; k < 7; k++) {
-    float x = float(k) / 6.0;
-    vec3 sc = mix(vec3(1.0), spectrum(x), 0.75);
-    col += sc * profile(dPx - (x - 0.5) * spreadPx, bandHw);
+  // The two contours either side of this pixel, so bands never get cut where the
+  // nearest contour switches.
+  vec4 acc = vec4(0.0);
+
+  // Faint chromatic fringe along strong fold edges (driven by spread): warm at the
+  // foot of an edge, cool on its bright shoulder, read from the tone curvature.
+  vec2 o = n * uToneTexel * FRINGE_TEXELS;
+  float curv = texture(uTone, uv + o).r + texture(uTone, uv - o).r - 2.0 * t;
+  float fringeA = uAmount * uSpread * FRINGE_ALPHA * smoothstep(0.015, 0.07, abs(curv))
+    * smoothstep(0.3, 0.7, align) * litMask;
+  vec3 fringeCol = curv > 0.0 ? vec3(1.0, 0.62, 0.42) : vec3(0.55, 0.7, 1.0);
+  acc = vec4(fringeCol * fringeA, fringeA);
+
+  float l0 = floor(v);
+  for (int j = 0; j < 2; j++) {
+    float lvl = l0 + float(j);
+    float level = lvl / K;
+    float dPx = (v - lvl) * spacing; // signed, + toward the brighter side
+    if (abs(dPx) > reach * 1.6) continue;
+    // Mid-to-bright contours only.
+    float levelMask = smoothstep(0.25, 0.42, level) * smoothstep(1.0, 0.88, level);
+    // Streaks come and go along each contour: soft patches stretched along the flow,
+    // drifting with the folds.
+    float segX = mix(6.0, 1.4, uLength);
+    float nz = gnoise(q * vec2(segX, 4.0) + uSeedB + vec2(lvl * 7.31, lvl * 3.17));
+    float thr = mix(PATCH_THR_LO, PATCH_THR_HI, uDensity);
+    float patchMask = smoothstep(thr, thr + 0.2, nz);
+    float strength = base * levelMask * patchMask;
+    if (strength <= 0.0) continue;
+
+    // Dispersion: spectral copies fan out across the band, red on the bright side and
+    // violet toward the shadow, like light split by a prism.
+    vec3 col = vec3(0.0);
+    vec3 norm = vec3(0.0);
+    for (int k = 0; k < 7; k++) {
+      float x = float(k) / 6.0;
+      vec3 sc = mix(vec3(1.0), spectrum(x), sat);
+      col += sc * profile(dPx - (0.5 - x) * spreadPx, hw);
+      norm += sc;
+    }
+    col /= norm;
+    float lum = max(col.r, max(col.g, col.b));
+    vec3 tint = mix(col / max(lum, 1e-4), vec3(1.0), PASTEL);
+    float a = clamp(lum * strength * PEAK_ALPHA, 0.0, 1.0);
+    // Premultiplied "over" of the second band onto the first.
+    acc = vec4(tint * a, a) + acc * (1.0 - a);
   }
-  col *= 2.2 / 7.0 * uSpread;
-  float core = profile(dPx, hw);
-  float glow = profile(dPx, hw * 5.0) * 0.3;
-  col += vec3(core * mix(1.2, 0.95, uSpread) + glow);
-  col *= strength;
-  float a = clamp(max(col.r, max(col.g, col.b)), 0.0, 1.0);
-  col = min(col, vec3(a));
-  outColor = vec4(col, a);
+  outColor = acc;
 }
 `;
 
@@ -425,8 +479,17 @@ type GlState = {
   maxViewport: number;
   source: ProgramInfo;
   streak: ProgramInfo;
+  tone: ProgramInfo;
+  toneFbo: WebGLFramebuffer | null;
+  toneTex: WebGLTexture | null;
+  toneSize: { width: number; height: number };
+  /** Half-float tone target when renderable, else RGBA8. */
+  toneHalfFloat: boolean;
   vao: WebGLVertexArrayObject | null;
 };
+
+/** The streak tone field is rendered at 1/TONE_DIVISOR of the streak size. */
+const TONE_DIVISOR = 4;
 
 export class SilkFieldRenderer {
   private glCanvas: HTMLCanvasElement | null = null;
@@ -463,6 +526,9 @@ export class SilkFieldRenderer {
       const { gl } = state;
       gl.deleteProgram(state.source.program);
       gl.deleteProgram(state.streak.program);
+      gl.deleteProgram(state.tone.program);
+      if (state.toneFbo) gl.deleteFramebuffer(state.toneFbo);
+      if (state.toneTex) gl.deleteTexture(state.toneTex);
       if (state.buffer) gl.deleteBuffer(state.buffer);
       if (state.vao) gl.deleteVertexArray(state.vao);
       gl.getExtension("WEBGL_lose_context")?.loseContext();
@@ -516,6 +582,8 @@ export class SilkFieldRenderer {
 
     const source = createProgram(gl, SOURCE_FRAGMENT);
     const streak = createProgram(gl, STREAK_FRAGMENT);
+    const tone = createProgram(gl, TONE_FRAGMENT);
+    const toneHalfFloat = gl.getExtension("EXT_color_buffer_float") !== null;
     const vao = gl.createVertexArray();
     const buffer = gl.createBuffer();
     gl.bindVertexArray(vao);
@@ -529,7 +597,19 @@ export class SilkFieldRenderer {
     const maxTex = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number;
     const maxViewport = Math.max(256, Math.min(dims ? dims[0] : 4096, dims ? dims[1] : 4096, maxTex || 4096));
 
-    this.state = { buffer, gl, maxViewport, source, streak, vao };
+    this.state = {
+      buffer,
+      gl,
+      maxViewport,
+      source,
+      streak,
+      tone,
+      toneFbo: gl.createFramebuffer(),
+      toneHalfFloat,
+      toneSize: { height: 0, width: 0 },
+      toneTex: gl.createTexture(),
+      vao,
+    };
     return this.state;
   }
 
@@ -615,7 +695,23 @@ export class SilkFieldRenderer {
     let streaks: HTMLCanvasElement | null = null;
     if (streakSize && streakGpu) {
       const st = request.streaks;
+      // Tone pass: the expensive field at 1/4 size into a filterable texture.
+      const toneW = Math.max(1, Math.ceil(streakGpu.width / TONE_DIVISOR));
+      const toneH = Math.max(1, Math.ceil(streakGpu.height / TONE_DIVISOR));
+      if (!this.ensureToneTarget(state, toneW, toneH)) return null;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, state.toneFbo);
+      setCommon(state.tone, streakGpu.width, streakGpu.height);
+      gl.uniform2f(uniform(gl, state.tone, "uFieldScale"), streakGpu.width / toneW, streakGpu.height / toneH);
+      gl.viewport(0, 0, toneW, toneH);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (gl.isContextLost()) return null;
+
       setCommon(state.streak, streakGpu.width, streakGpu.height);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, state.toneTex);
+      gl.uniform1i(uniform(gl, state.streak, "uTone"), 0);
+      gl.uniform2f(uniform(gl, state.streak, "uToneTexel"), 1 / toneW, 1 / toneH);
       const longSide = Math.max(streakGpu.width, streakGpu.height);
       gl.uniform1f(uniform(gl, state.streak, "uAmount"), Math.min(1, amount * 2.2));
       gl.uniform1f(uniform(gl, state.streak, "uDensity"), clamp01(st.density / 100));
@@ -641,7 +737,40 @@ export class SilkFieldRenderer {
       streaks = this.streakCanvas;
     }
     gl.bindVertexArray(null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
 
     return { source: this.sourceCanvas, streaks };
+  }
+
+  /** (Re)allocates the tone texture; falls back to RGBA8 if half-float is not renderable. */
+  private ensureToneTarget(state: GlState, width: number, height: number): boolean {
+    const { gl } = state;
+    if (!state.toneTex || !state.toneFbo) return false;
+    if (state.toneSize.width === width && state.toneSize.height === height) return true;
+    gl.bindTexture(gl.TEXTURE_2D, state.toneTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, state.toneFbo);
+    const allocate = (halfFloat: boolean) => {
+      if (halfFloat) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      } else {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      }
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, state.toneTex, 0);
+      return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    };
+    let ok = state.toneHalfFloat && allocate(true);
+    if (!ok) {
+      state.toneHalfFloat = false;
+      ok = allocate(false);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    if (!ok) return false;
+    state.toneSize = { height, width };
+    return true;
   }
 }
