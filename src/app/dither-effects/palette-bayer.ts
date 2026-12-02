@@ -1,4 +1,8 @@
-import type { DitherBayerMatrixSize, DitherPaletteColors } from "../dither-types";
+import type {
+  DitherBayerMatrixSize,
+  DitherColorMode,
+  DitherPaletteColors,
+} from "../dither-types";
 import { blitSampleImage, clamp, luminance } from "../dither-utils";
 import type {
   DitherEffectPlan,
@@ -451,6 +455,38 @@ function releaseLargeScratch(): void {
   }
 }
 
+/**
+ * Image-colour quantize for one cell. `threshold` is the Bayer value (0..1): 0.5 gives plain
+ * posterize. Luma keeps the source hue and dithers brightness into `levels` steps; RGB dithers
+ * each channel on its own.
+ */
+export function quantizeImageColor(
+  red: number,
+  green: number,
+  blue: number,
+  tone: number,
+  mode: Exclude<DitherColorMode, "palette">,
+  levels: number,
+  threshold: number,
+  /** Raw luminance span the Luma steps cover, so darks stay the image's darkest tone, not black. */
+  span: { max: number; min: number } = { max: 1, min: 0 },
+): [number, number, number] {
+  const steps = Math.max(1, Math.round(levels) - 1);
+  const step = (value: number) => clamp(Math.floor(value * steps + threshold) / steps, 0, 1);
+  if (mode === "rgb") {
+    return [step(red / 255) * 255, step(green / 255) * 255, step(blue / 255) * 255];
+  }
+  const target = span.min + step(clamp(tone, 0, 1)) * (span.max - span.min);
+  const raw = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255;
+  if (raw < 0.02) return [target * 255, target * 255, target * 255];
+  const gain = target / raw;
+  return [
+    clamp(red * gain, 0, 255),
+    clamp(green * gain, 0, 255),
+    clamp(blue * gain, 0, 255),
+  ];
+}
+
 export function renderPaletteBayerWith(
   {
     context,
@@ -485,6 +521,9 @@ export function renderPaletteBayerWith(
       : imageLuminanceRange(snapshot.data);
   const matrixSize = parseBayerMatrixSize(settings.bayerMatrix);
   const bias = settings.bayerBias;
+  const colorMode = settings.bayerColor ?? "palette";
+  const levels = settings.bayerLevels ?? 4;
+  const biasOffset = bayerBiasOffset(bias);
   const wantsPosterized = gapFill === "posterize" && settings.bayerGap > 0;
   const posterized = wantsPosterized
     ? context.createImageData(snapshot.width, snapshot.height)
@@ -497,6 +536,9 @@ export function renderPaletteBayerWith(
     for (let cx = 0; cx < cellsX; cx += 1) {
       let toneSum = 0;
       let alphaSum = 0;
+      let redSum = 0;
+      let greenSum = 0;
+      let blueSum = 0;
       for (let sy = 0; sy < subY; sy += 1) {
         const row = (cy * subY + sy) * sampleWidth;
         for (let sx = 0; sx < subX; sx += 1) {
@@ -505,7 +547,25 @@ export function renderPaletteBayerWith(
           const tone = normalizeTone(luminance(data, index), "silk", range);
           toneSum += tone;
           alphaSum += data[index + 3];
-          if (posterized) {
+          redSum += data[index];
+          greenSum += data[index + 1];
+          blueSum += data[index + 2];
+          if (posterized && colorMode !== "palette") {
+            const [r, g, b] = quantizeImageColor(
+              data[index],
+              data[index + 1],
+              data[index + 2],
+              tone + biasOffset,
+              colorMode,
+              levels,
+              0.5,
+              range,
+            );
+            posterized.data[index] = r;
+            posterized.data[index + 1] = g;
+            posterized.data[index + 2] = b;
+            posterized.data[index + 3] = data[index + 3] < 8 ? 0 : 255;
+          } else if (posterized) {
             const color = colors[nearestPaletteIndex(tone, bias)] ?? colors[0];
             posterized.data[index] = color.r;
             posterized.data[index + 1] = color.g;
@@ -515,6 +575,24 @@ export function renderPaletteBayerWith(
         }
       }
       if (alphaSum / samplesPerCell < 8) continue;
+      if (colorMode !== "palette") {
+        const [r, g, b] = quantizeImageColor(
+          redSum / samplesPerCell,
+          greenSum / samplesPerCell,
+          blueSum / samplesPerCell,
+          toneSum / samplesPerCell + biasOffset,
+          colorMode,
+          levels,
+          clamp(bayerThreshold(cx, cy, matrixSize), 0, 1),
+          range,
+        );
+        const index = (cy * cellsX + cx) * 4;
+        out[index] = r;
+        out[index + 1] = g;
+        out[index + 2] = b;
+        out[index + 3] = 255;
+        continue;
+      }
       const color =
         colors[pickPaletteIndex(toneSum / samplesPerCell, cx, cy, matrixSize, bias)] ??
         colors[0];

@@ -3,6 +3,7 @@ import {
   clamp,
   coordinateNoise,
   getScatterOpacity,
+  keepForFill,
   luminance,
   rgb,
   rgba,
@@ -59,7 +60,6 @@ function forEachGridCell(
   options: GridWalkOptions = {},
 ): void {
   const { scaleX, scaleY, settings, snapshot } = renderContext;
-  const skipThreshold = fillThresholdOf(renderContext);
   const salt = options.salt ?? 11;
   const startRow = Math.max(0, Math.floor(options.startRow ?? 0));
   const endRow = Math.min(
@@ -71,7 +71,7 @@ function forEachGridCell(
     for (let x = 0; x < snapshot.width; x += 1) {
       const index = (y * snapshot.width + x) * 4;
       const tone = luminance(snapshot.data, index);
-      if (tone < skipThreshold) continue;
+      if (!keepForFill(settings, tone, x, y, salt)) continue;
 
       const offsetY = options.columnOffset && x % 2 === 1 ? 0.5 : 0;
       callback({
@@ -121,7 +121,6 @@ export function renderHalftone(renderContext: DitherEffectRenderContext): void {
   const { context, outputHeight, outputWidth, settings, snapshot } =
     renderContext;
   const exposureScale = exposureScaleOf(renderContext);
-  const skipThreshold = fillThresholdOf(renderContext);
   const densityBoost = settings.density / 10;
 
   if (isMicroGrid(renderContext)) {
@@ -188,7 +187,7 @@ export function renderHalftone(renderContext: DitherEffectRenderContext): void {
       );
       const index = (sampleY * snapshot.width + sampleX) * 4;
       const tone = luminance(snapshot.data, index);
-      if (tone < skipThreshold) continue;
+      if (!keepForFill(settings, tone, sampleX, sampleY, 11)) continue;
 
       const contrast = 1 + densityBoost * 0.3 * (1 - tone);
       const radius = halfCell * 0.85 * (0.6 + tone * 0.4) * contrast;
@@ -986,7 +985,7 @@ export function renderLattice(renderContext: DitherEffectRenderContext): void {
   for (let row = 0; row <= rows; row += 1) {
     for (let column = 0; column <= columns; column += 1) {
       const node = nodes[row]?.[column];
-      if (!node || node.lum < skipThreshold) continue;
+      if (!node || !keepForFill(renderContext.settings, node.lum, column, row, 53)) continue;
       context.globalAlpha = Math.min(1, 0.35 + node.lum * 0.65);
       context.beginPath();
       context.arc(node.x, node.y, nodeRadius * (0.6 + node.lum * 0.8), 0, Math.PI * 2);

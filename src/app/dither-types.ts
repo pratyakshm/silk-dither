@@ -81,6 +81,12 @@ export const ditherDotShapes = ["square", "round"] as const;
 /** What fills the gap between dots: nearest palette tone, the paper colour, or the smooth source. */
 export const ditherGapFills = ["posterize", "paper", "source"] as const;
 export type DitherGapFill = (typeof ditherGapFills)[number];
+/** Where dot colours come from: the fixed palette, or the image quantized by luma or per RGB channel. */
+export const ditherColorModes = ["palette", "luma", "rgb"] as const;
+export type DitherColorMode = (typeof ditherColorModes)[number];
+/** Which image tones keep the effect layer opaque. */
+export const ditherToneOpacitySources = ["light", "dark"] as const;
+export type DitherToneOpacitySource = (typeof ditherToneOpacitySources)[number];
 export type DitherDotShape = (typeof ditherDotShapes)[number];
 
 /** Procedural silk / dune field. All 0-100 sliders unless noted. */
@@ -115,6 +121,12 @@ export type StreakSettings = {
 export type DitherRenderSettings = {
   bayerBias: number;
   bayerCell: number;
+  bayerColor: DitherColorMode;
+  /** Colour levels per channel (RGB) or luma steps (Luma), 2-16. */
+  bayerLevels: number;
+  /** 0-100: how much image tone drives the effect layer's opacity. */
+  toneOpacity: number;
+  toneOpacityFrom: DitherToneOpacitySource;
   bayerGap: number;
   bayerGapFill: DitherGapFill;
   bayerMatrix: DitherBayerMatrixSize;

@@ -103,6 +103,25 @@ export function getScatterOpacity(
   return 1 - coordinateNoise(settings.seed, x, y, salt + 1) * scatter;
 }
 
+/**
+ * Fill as an amount, not a wall: cells below the Fill line thin out sparsely over a tone band
+ * instead of stopping at one edge. Seeded noise, so the pattern is stable per seed.
+ */
+export function keepForFill(
+  settings: DitherRenderSettings,
+  tone: number,
+  x: number,
+  y: number,
+  salt = 0,
+): boolean {
+  const threshold = 1 - settings.fill / 100;
+  const band = Math.min(0.3, threshold, 1 - threshold);
+  if (band <= 0) return tone >= threshold;
+  const t = clamp((tone - threshold + band) / (2 * band), 0, 1);
+  const keep = t * t * (3 - 2 * t);
+  return coordinateNoise(settings.seed, x, y, salt + 97) < keep;
+}
+
 let sharedBlitCanvas: HTMLCanvasElement | null = null;
 
 function getBlitCanvas(width: number, height: number): HTMLCanvasElement {

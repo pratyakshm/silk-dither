@@ -6,6 +6,7 @@ import type {
 import {
   coordinateNoise,
   getScatterOpacity,
+  keepForFill,
   luminance,
   rgb,
 } from "../dither-utils";
@@ -119,7 +120,6 @@ function renderUniform(renderContext: DitherEffectRenderContext): void {
   const { context, outputHeight, outputWidth, settings, snapshot } = renderContext;
   const chars = getAsciiChars(settings, "uniform");
   const exposureScale = settings.exposure / 100;
-  const skipThreshold = 1 - settings.fill / 100;
   const contrast = 1 + (settings.density / 10) * 1.5;
   const fontSize = getCharacterFontSizeForRender(settings.size);
   const step = getCharacterStep(settings.size, settings.density);
@@ -132,7 +132,7 @@ function renderUniform(renderContext: DitherEffectRenderContext): void {
     for (let x = step / 2; x < outputWidth; x += step) {
       const index = getSampleIndex(snapshot, x, y, outputWidth, outputHeight);
       const lum = luminance(snapshot.data, index);
-      if (lum < skipThreshold) continue;
+      if (!keepForFill(settings, lum, x, y, 29)) continue;
 
       const remapped = Math.pow(lum, 1 / contrast);
       const charIndex = Math.min(chars.length - 1, Math.floor((1 - remapped) * chars.length));
@@ -155,7 +155,6 @@ function renderDynamic(renderContext: DitherEffectRenderContext): void {
   const { context, outputHeight, outputWidth, settings, snapshot } = renderContext;
   const chars = getAsciiChars(settings, "dynamic");
   const exposureScale = settings.exposure / 100;
-  const skipThreshold = 1 - settings.fill / 100;
   const fontSize = getCharacterFontSizeForRender(settings.size);
   const step = getCharacterStep(settings.size, settings.density);
 
@@ -165,7 +164,7 @@ function renderDynamic(renderContext: DitherEffectRenderContext): void {
     for (let x = step / 2; x < outputWidth; x += step) {
       const index = getSampleIndex(snapshot, x, y, outputWidth, outputHeight);
       const lum = luminance(snapshot.data, index);
-      if (lum < skipThreshold) continue;
+      if (!keepForFill(settings, lum, x, y, 29)) continue;
 
       const spread = Math.floor(coordinateNoise(settings.seed, x, y, 41) * 5) - 2;
       const baseIndex = Math.floor((1 - lum) * chars.length);

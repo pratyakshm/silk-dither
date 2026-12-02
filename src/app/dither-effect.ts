@@ -3,6 +3,7 @@ import {
   type DitherEffectDefinition,
   type DitherEffectRenderContext,
 } from "./dither-effects";
+import { imageLuminanceRange } from "./dither-effects/palette-bayer";
 import {
   getDitherExportExtension,
   getDitherExportMimeType,
@@ -20,6 +21,7 @@ import {
   ensureCanvasSize,
   get2dContext,
   getToneFilter,
+  luminance,
   stableSettingsKey,
 } from "./dither-utils";
 
@@ -193,6 +195,7 @@ export class DitherRenderEngine {
   private readonly sampleCanvas = createCanvas();
   private overlayCanvas = createCanvas();
   private spareOverlayCanvas = createCanvas();
+  private readonly toneMaskCanvas = createCanvas();
   private readonly scratchCanvas = createCanvas();
   private readonly chromaCanvas = createCanvas();
   private readonly noiseTile = createCanvas(64, 64);
@@ -295,6 +298,10 @@ export class DitherRenderEngine {
       settings.bayerGap,
       settings.bayerShape,
       settings.bayerBias,
+      settings.bayerColor,
+      settings.bayerLevels,
+      settings.toneOpacity,
+      settings.toneOpacityFrom,
       settings.sourceMode,
     ]);
   }
@@ -399,7 +406,47 @@ export class DitherRenderEngine {
     };
   }
 
+  /**
+   * Tone Opacity: scale the effect layer's alpha by the source tone (auto-levelled), so the
+   * dots react to the picture and fade where it is dark (or light) instead of sitting at one opacity.
+   */
+  private applyToneOpacity(session: DitherEffectRenderSession): void {
+    const renderContext = session.renderContext;
+    if (!renderContext) return;
+    const { settings, snapshot } = renderContext;
+    const amount = (settings.toneOpacity ?? 0) / 100;
+    if (amount <= 0) return;
+    ensureCanvasSize(this.toneMaskCanvas, snapshot.width, snapshot.height);
+    const maskContext = get2dContext(this.toneMaskCanvas);
+    if (!maskContext) return;
+    const mask = maskContext.createImageData(snapshot.width, snapshot.height);
+    const range = imageLuminanceRange(snapshot.data);
+    const span = Math.max(1e-3, range.max - range.min);
+    const fromDark = settings.toneOpacityFrom === "dark";
+    for (let index = 0; index < mask.data.length; index += 4) {
+      const raw = (luminance(snapshot.data, index) - range.min) / span;
+      const tone = Math.min(1, Math.max(0, fromDark ? 1 - raw : raw));
+      mask.data[index + 3] = Math.round(255 * (1 - amount * (1 - tone)));
+    }
+    maskContext.putImageData(mask, 0, 0);
+    const { context } = renderContext;
+    context.save();
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.globalCompositeOperation = "destination-in";
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(
+      this.toneMaskCanvas,
+      0,
+      0,
+      renderContext.outputWidth * session.contextScaleX,
+      renderContext.outputHeight * session.contextScaleY,
+    );
+    context.restore();
+  }
+
   private completeEffectRender(session: DitherEffectRenderSession): void {
+    this.applyToneOpacity(session);
     this.effectKey = session.key;
     this.effectStyle = session.style;
     this.effectRevision += 1;

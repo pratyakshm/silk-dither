@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { getDitherSettingsFromValues } from "../dither-settings";
 import {
   imageLuminanceRange,
+  quantizeImageColor,
   bayerThreshold,
   createPaletteBayerPlan,
   getBayerIndexMatrix,
@@ -215,5 +216,21 @@ describe("gap fill", () => {
     expect(range.max).toBeCloseTo(197 / 255, 2);
     expect(imageLuminanceRange(pixels([128, 129, 130]))).toEqual({ max: 1, min: 0 });
     expect(imageLuminanceRange(new Uint8ClampedArray([9, 9, 9, 0]))).toEqual({ max: 1, min: 0 });
+  });
+});
+
+describe("quantizeImageColor", () => {
+  it("snaps RGB channels to the level grid", () => {
+    const [r, g, b] = quantizeImageColor(200, 100, 10, 0.5, "rgb", 2, 0.5);
+    expect([r, g, b]).toEqual([255, 0, 0]);
+  });
+
+  it("keeps the source hue in Luma mode and stays inside the given span", () => {
+    const span = { max: 0.9, min: 0.3 };
+    const [r, g, b] = quantizeImageColor(180, 140, 110, 0, "luma", 4, 0.1, span);
+    const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    expect(lum).toBeCloseTo(0.3, 2);
+    expect(r).toBeGreaterThan(g);
+    expect(g).toBeGreaterThan(b);
   });
 });
