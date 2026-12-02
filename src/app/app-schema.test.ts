@@ -148,7 +148,7 @@ describe("appSchema", () => {
       ),
     );
     const silkSection = appSchema.panels.controls?.sections.find((section) => section.title === "Silk");
-    const dotsSection = appSchema.panels.controls?.sections.find((section) => section.title === "Dots");
+    const dotsSection = appSchema.panels.controls?.sections.find((section) => section.title === "Palette Bayer");
 
     expect(controls["source.image"]?.visibleWhen).toEqual({ equals: "image", target: "source.mode" });
     expect(silkSection?.visibleWhen).toEqual({ equals: "silk", target: "source.mode" });
@@ -171,7 +171,7 @@ describe("appSchema", () => {
       "Silk",
       "Palette",
       "Pixel Effect",
-      "Dots",
+      "Palette Bayer",
       "Streaks",
       "ASCII",
       "Tone",

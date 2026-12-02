@@ -428,7 +428,7 @@ export const appSchema = defineToolcraft({
           },
         },
         {
-          title: "Dots",
+          title: "Palette Bayer",
           controls: {
             bayerCell: {
               defaultValue: ditherDefaultValues.bayerCell,

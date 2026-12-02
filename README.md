@@ -25,7 +25,7 @@ npx -y pnpm@10 dev        # http://localhost:3002
 | Source | Silk / Image, image upload |
 | Silk | Seed + Randomize, Scale, Warp, Folds, Softness, Angle, Light, Drift (0 = still) |
 | Palette | Sand / Ash / Dusk / Moss / Custom (5 tones + paper) |
-| Dots | Cell, Gap, Gap Fill, Matrix 2/4/8, Square/Round, Bias |
+| Palette Bayer | Cell, Gap, Gap Fill, Matrix 2/4/8, Square/Round, Bias |
 | Streaks | Amount, Density, Length, Spread |
 | Texture & Lens | Glow, Noise, Grain, Vignette, RGB Split, Split Angle |
 

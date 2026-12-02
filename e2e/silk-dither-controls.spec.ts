@@ -526,8 +526,8 @@ test("browser: custom palette colors change product output", async ({ page }) =>
   }
   await selectSectionOption(page, "Palette", "Preset", "Custom");
   // Paper only shows between dots, so open a gap filled with the paper colour.
-  await dragSectionSlider(page, "Dots", "Gap", 40);
-  await clickSegment(page, "Dots", "Gap Fill", "Paper");
+  await dragSectionSlider(page, "Palette Bayer", "Gap", 40);
+  await clickSegment(page, "Palette Bayer", "Gap Fill", "Paper");
   await getToolcraftProductObservableSnapshot(page, { selector: productCanvasSelector });
 
   const colors: Record<(typeof paletteColorLabels)[number], string> = {
@@ -569,13 +569,13 @@ test("browser: bayer cell changes product output", async ({ page }) => {
   await expectToolcraftProductObservableToChange(
     page,
     async () => {
-      await dragSectionSlider(page, "Dots", "Cell", 30);
+      await dragSectionSlider(page, "Palette Bayer", "Cell", 30);
     },
     { selector: productCanvasSelector, timeoutMs: 10000 },
   );
 
   await selectSectionOption(page, "Pixel Effect", "Style", "Pixel Art");
-  await expect(getToolcraftControlSection(page, "Dots")).toHaveCount(0);
+  await expect(getToolcraftControlSection(page, "Palette Bayer")).toHaveCount(0);
   await expect(
     page.locator('[data-slot="template-field-label-text"][title="Cell"]'),
   ).toHaveCount(0);
@@ -587,19 +587,19 @@ test("browser: bayer gap changes product output", async ({ page }) => {
   await expectToolcraftProductObservableToChange(
     page,
     async () => {
-      await dragSectionSlider(page, "Dots", "Gap", 45);
+      await dragSectionSlider(page, "Palette Bayer", "Gap", 45);
     },
     { selector: productCanvasSelector, timeoutMs: 10000 },
   );
-  expect(await readSectionSliderValue(page, "Dots", "Gap")).toBeGreaterThan(0);
+  expect(await readSectionSliderValue(page, "Palette Bayer", "Gap")).toBeGreaterThan(0);
 });
 
 test("browser: bayer gap fill changes product output", async ({ page }) => {
   await openSilkDither(page);
-  await expectSectionFieldHidden(page, "Dots", "Gap Fill");
-  await dragSectionSlider(page, "Dots", "Gap", 45);
-  await expect(await sectionField(page, "Dots", "Gap Fill")).toBeVisible();
-  await withToolcraftControlSection(page, "Dots", () =>
+  await expectSectionFieldHidden(page, "Palette Bayer", "Gap Fill");
+  await dragSectionSlider(page, "Palette Bayer", "Gap", 45);
+  await expect(await sectionField(page, "Palette Bayer", "Gap Fill")).toBeVisible();
+  await withToolcraftControlSection(page, "Palette Bayer", () =>
     expectToolcraftSegmentedControlCellsPreservePadding(page, "Gap Fill"),
   );
   await getToolcraftProductObservableSnapshot(page, { selector: productCanvasSelector });
@@ -608,7 +608,7 @@ test("browser: bayer gap fill changes product output", async ({ page }) => {
     await expectToolcraftProductObservableToChange(
       page,
       async () => {
-        await clickSegment(page, "Dots", "Gap Fill", gapFillLabels[option]!);
+        await clickSegment(page, "Palette Bayer", "Gap Fill", gapFillLabels[option]!);
       },
       { selector: productCanvasSelector, timeoutMs: 10000 },
     );
@@ -617,7 +617,7 @@ test("browser: bayer gap fill changes product output", async ({ page }) => {
 
 test("browser: bayer matrix changes product output", async ({ page }) => {
   await openSilkDither(page);
-  await withToolcraftControlSection(page, "Dots", () =>
+  await withToolcraftControlSection(page, "Palette Bayer", () =>
     expectToolcraftSegmentedControlCellsPreservePadding(page, "Matrix"),
   );
   await getToolcraftProductObservableSnapshot(page, { selector: productCanvasSelector });
@@ -626,7 +626,7 @@ test("browser: bayer matrix changes product output", async ({ page }) => {
     await expectToolcraftProductObservableToChange(
       page,
       async () => {
-        await clickSegment(page, "Dots", "Matrix", matrixLabels[option]!);
+        await clickSegment(page, "Palette Bayer", "Matrix", matrixLabels[option]!);
       },
       { selector: productCanvasSelector, timeoutMs: 10000 },
     );
@@ -636,8 +636,8 @@ test("browser: bayer matrix changes product output", async ({ page }) => {
 test("browser: bayer shape changes product output", async ({ page }) => {
   await openSilkDither(page);
   // Shape is only visible between dots, so open a gap first.
-  await dragSectionSlider(page, "Dots", "Gap", 45);
-  await withToolcraftControlSection(page, "Dots", () =>
+  await dragSectionSlider(page, "Palette Bayer", "Gap", 45);
+  await withToolcraftControlSection(page, "Palette Bayer", () =>
     expectToolcraftSegmentedControlCellsPreservePadding(page, "Shape"),
   );
   await getToolcraftProductObservableSnapshot(page, { selector: productCanvasSelector });
@@ -646,7 +646,7 @@ test("browser: bayer shape changes product output", async ({ page }) => {
     await expectToolcraftProductObservableToChange(
       page,
       async () => {
-        await clickSegment(page, "Dots", "Shape", shapeLabels[option]!);
+        await clickSegment(page, "Palette Bayer", "Shape", shapeLabels[option]!);
       },
       { selector: productCanvasSelector, timeoutMs: 10000 },
     );
@@ -659,14 +659,14 @@ test("browser: bayer bias changes product output", async ({ page }) => {
   await expectToolcraftProductObservableToChange(
     page,
     async () => {
-      await dragSectionSlider(page, "Dots", "Bias", 40);
+      await dragSectionSlider(page, "Palette Bayer", "Bias", 40);
     },
     { selector: productCanvasSelector, timeoutMs: 10000 },
   );
   await expectToolcraftProductObservableToChange(
     page,
     async () => {
-      await dragSectionSlider(page, "Dots", "Bias", -40);
+      await dragSectionSlider(page, "Palette Bayer", "Bias", -40);
     },
     { selector: productCanvasSelector, timeoutMs: 10000 },
   );
@@ -1124,7 +1124,7 @@ test("browser perf: bayer cell drag workload stays responsive", async ({ page })
   );
 
   const result = await measureToolcraftInteraction(page, async () => {
-    await withToolcraftControlSection(page, "Dots", () =>
+    await withToolcraftControlSection(page, "Palette Bayer", () =>
       dragToolcraftSliderToPerformanceStressValue(page, "Cell", appPerformance, "bayer-cell-drag"),
     );
   });
@@ -1136,12 +1136,12 @@ test("browser perf: bayer cell drag workload stays responsive", async ({ page })
 test("browser perf: bayer gap drag remains responsive", async ({ page }) => {
   await openSilkDither(page);
   const result = await measureToolcraftInteraction(page, async () => {
-    await withToolcraftControlSection(page, "Dots", () =>
+    await withToolcraftControlSection(page, "Palette Bayer", () =>
       dragToolcraftSliderToPerformanceStressValue(page, "Gap", appPerformance, "bayer-gap-drag"),
     );
   });
 
-  expect(await readSectionSliderValue(page, "Dots", "Gap")).toBeGreaterThan(0);
+  expect(await readSectionSliderValue(page, "Palette Bayer", "Gap")).toBeGreaterThan(0);
   expectToolcraftScenarioPerformanceBudget(result, appPerformance, "bayer-gap-drag");
 });
 
@@ -1153,13 +1153,13 @@ test("browser perf: bayer gap fill workload changes preview", async ({ page }) =
     "bayer-gap-fill-change",
     workloadAppliers("renderScale", "sourceMode"),
   );
-  await dragSectionSlider(page, "Dots", "Gap", 40);
+  await dragSectionSlider(page, "Palette Bayer", "Gap", 40);
 
   const gapFill = getToolcraftPerformanceStressValue<string>(
     appPerformance,
     "bayer-gap-fill-change",
   );
-  const gapFillField = await sectionField(page, "Dots", "Gap Fill");
+  const gapFillField = await sectionField(page, "Palette Bayer", "Gap Fill");
   const result = await measureToolcraftInteraction(page, async () => {
     await gapFillField
       .getByRole("button", { exact: true, name: gapFillLabels[gapFill] ?? gapFill })
@@ -1183,7 +1183,7 @@ test("browser perf: bayer matrix workload changes preview", async ({ page }) => 
   );
 
   const matrix = getToolcraftPerformanceStressValue<string>(appPerformance, "bayer-matrix-change");
-  const matrixField = await sectionField(page, "Dots", "Matrix");
+  const matrixField = await sectionField(page, "Palette Bayer", "Matrix");
   const result = await measureToolcraftInteraction(page, async () => {
     await matrixField
       .getByRole("button", { exact: true, name: matrixLabels[matrix] ?? matrix })
@@ -1200,7 +1200,7 @@ test("browser perf: bayer matrix workload changes preview", async ({ page }) => 
 test("browser perf: bayer shape change remains responsive", async ({ page }) => {
   await openSilkDither(page);
   const shape = getToolcraftPerformanceStressValue<string>(appPerformance, "bayer-shape-change");
-  const shapeField = await sectionField(page, "Dots", "Shape");
+  const shapeField = await sectionField(page, "Palette Bayer", "Shape");
   const result = await measureToolcraftInteraction(page, async () => {
     await shapeField
       .getByRole("button", { exact: true, name: shapeLabels[shape] ?? shape })
@@ -1217,12 +1217,12 @@ test("browser perf: bayer shape change remains responsive", async ({ page }) => 
 test("browser perf: bayer bias drag remains responsive", async ({ page }) => {
   await openSilkDither(page);
   const result = await measureToolcraftInteraction(page, async () => {
-    await withToolcraftControlSection(page, "Dots", () =>
+    await withToolcraftControlSection(page, "Palette Bayer", () =>
       dragToolcraftSliderToPerformanceStressValue(page, "Bias", appPerformance, "bayer-bias-drag"),
     );
   });
 
-  expect(await readSectionSliderValue(page, "Dots", "Bias")).toBeGreaterThan(0);
+  expect(await readSectionSliderValue(page, "Palette Bayer", "Bias")).toBeGreaterThan(0);
   expectToolcraftScenarioPerformanceBudget(result, appPerformance, "bayer-bias-drag");
 });
 
@@ -1443,7 +1443,7 @@ const toneOpacityFromLabels: Record<string, string> = {
 
 test("browser: bayer color changes product output", async ({ page }) => {
   await openSilkDither(page);
-  await withToolcraftControlSection(page, "Dots", () =>
+  await withToolcraftControlSection(page, "Palette Bayer", () =>
     expectToolcraftSegmentedControlCellsPreservePadding(page, "Color"),
   );
   await getToolcraftProductObservableSnapshot(page, { selector: productCanvasSelector });
@@ -1452,7 +1452,7 @@ test("browser: bayer color changes product output", async ({ page }) => {
     await expectToolcraftProductObservableToChange(
       page,
       async () => {
-        await clickSegment(page, "Dots", "Color", bayerColorLabels[option]!);
+        await clickSegment(page, "Palette Bayer", "Color", bayerColorLabels[option]!);
       },
       { selector: productCanvasSelector, timeoutMs: 10000 },
     );
@@ -1461,28 +1461,28 @@ test("browser: bayer color changes product output", async ({ page }) => {
 
 test("browser: bayer levels changes product output", async ({ page }) => {
   await openSilkDither(page);
-  await expectSectionFieldHidden(page, "Dots", "Levels");
-  await clickSegment(page, "Dots", "Color", "RGB");
-  await expect(await sectionField(page, "Dots", "Levels")).toBeVisible();
+  await expectSectionFieldHidden(page, "Palette Bayer", "Levels");
+  await clickSegment(page, "Palette Bayer", "Color", "RGB");
+  await expect(await sectionField(page, "Palette Bayer", "Levels")).toBeVisible();
   await getToolcraftProductObservableSnapshot(page, { selector: productCanvasSelector });
 
   await expectToolcraftProductObservableToChange(
     page,
     async () => {
-      await dragSectionSlider(page, "Dots", "Levels", 2);
+      await dragSectionSlider(page, "Palette Bayer", "Levels", 2);
     },
     { selector: productCanvasSelector, timeoutMs: 10000 },
   );
   await expectToolcraftProductObservableToChange(
     page,
     async () => {
-      await dragSectionSlider(page, "Dots", "Levels", 16);
+      await dragSectionSlider(page, "Palette Bayer", "Levels", 16);
     },
     { selector: productCanvasSelector, timeoutMs: 10000 },
   );
 
-  await clickSegment(page, "Dots", "Color", "Palette");
-  await expectSectionFieldHidden(page, "Dots", "Levels");
+  await clickSegment(page, "Palette Bayer", "Color", "Palette");
+  await expectSectionFieldHidden(page, "Palette Bayer", "Levels");
 });
 
 test("browser: tone opacity changes product output", async ({ page }) => {
@@ -1532,7 +1532,7 @@ test("browser perf: bayer color workload changes preview", async ({ page }) => {
   );
 
   const color = getToolcraftPerformanceStressValue<string>(appPerformance, "bayer-color-change");
-  const colorField = await sectionField(page, "Dots", "Color");
+  const colorField = await sectionField(page, "Palette Bayer", "Color");
   const result = await measureToolcraftInteraction(page, async () => {
     await colorField
       .getByRole("button", { exact: true, name: bayerColorLabels[color] ?? color })
@@ -1548,10 +1548,10 @@ test("browser perf: bayer color workload changes preview", async ({ page }) => {
 
 test("browser perf: bayer levels drag remains responsive", async ({ page }) => {
   await openSilkDither(page);
-  await clickSegment(page, "Dots", "Color", "RGB");
+  await clickSegment(page, "Palette Bayer", "Color", "RGB");
 
   const result = await measureToolcraftInteraction(page, async () => {
-    await withToolcraftControlSection(page, "Dots", () =>
+    await withToolcraftControlSection(page, "Palette Bayer", () =>
       dragToolcraftSliderToPerformanceStressValue(
         page,
         "Levels",
