@@ -88,7 +88,7 @@ export class SourceFrameBuilder {
         settings.streaks.length,
         settings.streaks.spread,
         settings.palette.join(","),
-        settings.silk.drift > 0 ? timeSeconds : 0,
+        timeSeconds,
       ]);
       if (key !== this.silkKey) {
         this.silkFrame = this.silk.render({

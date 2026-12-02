@@ -211,9 +211,18 @@ Dither is now a Toolcraft product app. It opens with the bundled Lyonecho artwor
 - Change ID: template-release-2026-09-09
 - Entry type: focused
 - Request: Make every gallery app cloneable through the published Toolcraft CLI and verify installation/startup.
+- Task type: Template packaging and release metadata; no product schema, renderer, or export change.
 - Changed owner: Upstream example snapshot packaging, integrity restoration, and public distribution metadata.
 - User-visible result: The `dither-lab` template is admitted as a complete standalone snapshot; original framework hashes remain authoritative. Canonical identity regeneration, where needed, uses the upstream identity generator.
+- Source/reference checked: The upstream gallery snapshot of this app and `toolcraft-release.json` (baseline commit and pinned workflow file hashes).
+- Docs/contracts read: `docs/toolcraft/gallery-workflow.md` and `AGENTS.md` (release and workflow pinning rules).
+- Contract rules applied: `workflow-required`; pinned workflow files and package scripts are not edited by product work.
+- Decision: Admit the existing product as `accepted-existing-product` (owner approval) and keep the framework hashes authoritative instead of re-certifying renderer or export behavior.
+- Alternatives rejected: Re-running initial delivery for an app the owner had already accepted, and regenerating the runtime to a newer workflow version.
+- State/output mapping: None; product state, controls, preview, and export output are unchanged by this packaging entry.
+- Files changed: `toolcraft-release.json`, `scripts/gallery-workflow/*`, `AGENTS.md`, and `docs/toolcraft/gallery-workflow.md` (release packaging only).
 - Verification: Source template admission passed. Published dependency installation and browser startup results are recorded in the upstream `docs/template-release-report.md`; these smoke checks do not claim renderer or export certification.
+- Skipped checks: Renderer, export, and browser performance certification were not run for this entry, because the release evidence records `testsExecuted: false` and owner approval.
 - Risks: Historical templates retain their original runtime and workflow versions.
 
 ## Decisions

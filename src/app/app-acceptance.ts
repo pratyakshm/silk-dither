@@ -147,6 +147,7 @@ export type ToolcraftCustomControlCoverage =
 const builtInToolcraftControlTypeValues = [
   "actions",
   "anchorGrid",
+  "aspectRatio",
   "channelMixer",
   "checkbox",
   "code",
@@ -589,6 +590,21 @@ export const appAcceptance: readonly ToolcraftComponentAcceptance[] = [
     kind: "control",
     target: "bayer.gap",
     userAction: "Drag the Dots Gap slider.",
+  },
+  {
+    automated: true,
+    automatedTestName: "bayer gap fill changes product output",
+    browser: true,
+    browserTestName: "browser: bayer gap fill changes product output",
+    componentType: "segmented",
+    evidence: "rendered-pixels",
+    expectedObservable: "Gap Fill is hidden while Gap is 0 and appears once Gap is above 0; choosing Paper, Smooth, and Tone changes what fills the space between dots in the rendered product pixels.",
+    fixture: "default Silk source with Palette Bayer dots and Gap above 0",
+    id: "bayer.gapFill",
+    kind: "control",
+    optionCoverage: "each-visible-item",
+    target: "bayer.gapFill",
+    userAction: "Verify Gap Fill is hidden at Gap 0, drag Gap above 0, then click Paper, Smooth, and Tone in the Gap Fill control.",
   },
   {
     automated: true,
@@ -2362,6 +2378,16 @@ function getToolcraftControlOrderErrors(schema: ResolvedToolcraftAppSchema): str
 
     for (const [controlId, control] of Object.entries(section.controls)) {
       if (control.type === "panelActions") {
+        continue;
+      }
+
+      // The runtime composes the Setup section itself (settings import/export,
+      // then Aspect ratio, Canvas width/height, render scale) in a fixed order
+      // the product schema cannot change, so it is not product control order.
+      if (
+        control.type === "settingsTransfer" ||
+        control.target === "runtime.settingsTransfer"
+      ) {
         continue;
       }
 

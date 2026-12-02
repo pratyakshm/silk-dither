@@ -438,7 +438,7 @@ export const appSchema = defineToolcraft({
                 { label: "Paper", value: "paper" },
                 { label: "Smooth", value: "source" },
               ],
-              orderRole: "mode",
+              orderRole: "detail",
               performanceReason: "Gap fill switches between three gap draw paths.",
               performanceRole: "workload",
               target: "bayer.gapFill",

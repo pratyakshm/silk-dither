@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { getDitherSettingsFromValues } from "../dither-settings";
 import {
+  imageLuminanceRange,
   bayerThreshold,
   createPaletteBayerPlan,
   getBayerIndexMatrix,
@@ -203,5 +204,16 @@ describe("gap fill", () => {
     expect(resolvePaletteBayerGapFill({})).toBe("posterize");
     expect(resolvePaletteBayerGapFill({ bayerGapFill: "paper" })).toBe("paper");
     expect(resolvePaletteBayerGapFill({ bayerGapFill: "nope" })).toBe("posterize");
+  });
+
+  it("auto-levels uploaded images to their 2..98 percentile luminance", () => {
+    const pixels = (values: number[]) =>
+      Uint8ClampedArray.from(values.flatMap((v) => [v, v, v, 255]));
+    const ramp = pixels(Array.from({ length: 100 }, (_, i) => 100 + i));
+    const range = imageLuminanceRange(ramp);
+    expect(range.min).toBeCloseTo(101 / 255, 2);
+    expect(range.max).toBeCloseTo(197 / 255, 2);
+    expect(imageLuminanceRange(pixels([128, 129, 130]))).toEqual({ max: 1, min: 0 });
+    expect(imageLuminanceRange(new Uint8ClampedArray([9, 9, 9, 0]))).toEqual({ max: 1, min: 0 });
   });
 });

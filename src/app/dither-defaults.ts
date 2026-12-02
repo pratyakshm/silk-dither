@@ -1,8 +1,6 @@
-import type { ToolcraftCanvasSize, ToolcraftMediaAsset } from "@/toolcraft/runtime";
+import type { ToolcraftCanvasSize } from "@/toolcraft/runtime";
 
 export const ditherSourceImageTarget = "source.image";
-
-const ditherBaseUrl = import.meta.env ? import.meta.env.BASE_URL : "/";
 
 // Portrait like docs/reference/target.png (790×852).
 export const ditherDefaultCanvasSize = {
@@ -10,18 +8,6 @@ export const ditherDefaultCanvasSize = {
   unit: "px",
   width: 1896,
 } as const satisfies ToolcraftCanvasSize;
-
-export const ditherDefaultSourceMediaAsset = {
-  assetKind: "image",
-  dataUrl: `${ditherBaseUrl}assets/lyonecho-blog-cover-art.png`,
-  fileName: "Lyonecho Blog Cover Art.png",
-  id: "dither-default-source",
-  layerId: "dither-default-source-layer",
-  mimeType: "image/png",
-  position: { x: 0, y: 0 },
-  size: ditherDefaultCanvasSize,
-  sourceTarget: ditherSourceImageTarget,
-} as const satisfies ToolcraftMediaAsset;
 
 export const ditherDefaultValues = {
   // Silk Dither additions. Tuned toward docs/reference/target.png.
@@ -48,7 +34,7 @@ export const ditherDefaultValues = {
   bayerGapFill: "posterize",
   bayerShape: "square",
   bayerBias: 0,
-  streakAmount: 45,
+  streakAmount: 30,
   streakDensity: 40,
   streakLength: 60,
   streakSpread: 50,

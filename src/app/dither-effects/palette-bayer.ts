@@ -148,6 +148,39 @@ export function normalizeTone(
   return clamp((lum - range.min) / (range.max - range.min), 0, 1);
 }
 
+/**
+ * Auto-levels for uploaded images: the 2nd..98th luminance percentile of the
+ * visible pixels, so any photo spreads across all five palette tones.
+ */
+export function imageLuminanceRange(
+  data: Uint8ClampedArray,
+  lowPercent = 0.02,
+  highPercent = 0.98,
+): { max: number; min: number } {
+  const histogram = new Uint32Array(256);
+  let count = 0;
+  for (let index = 0; index < data.length; index += 4) {
+    if (data[index + 3] < 8) continue;
+    const value = Math.round(luminance(data, index) * 255);
+    histogram[Math.min(255, Math.max(0, value))] += 1;
+    count += 1;
+  }
+  if (count === 0) return { max: 1, min: 0 };
+  const pick = (fraction: number): number => {
+    const goal = fraction * count;
+    let seen = 0;
+    for (let bin = 0; bin < 256; bin += 1) {
+      seen += histogram[bin];
+      if (seen >= goal) return bin / 255;
+    }
+    return 1;
+  };
+  const min = pick(lowPercent);
+  const max = pick(highPercent);
+  // Near-flat images: keep plain luminance instead of amplifying noise.
+  return max - min < 0.08 ? { max: 1, min: 0 } : { max, min };
+}
+
 /** Cell size in output pixels: bayerCell is in CSS px of the artboard. */
 export function getPaletteBayerCellSize(
   bayerCell: number,
@@ -446,10 +479,12 @@ export function renderPaletteBayerWith(
   const sampleWidth = snapshot.width;
   const palette: DitherPaletteColors = settings.palette;
   const colors = palette.map(parseHexColor);
-  const range = paletteLuminanceRange(palette);
+  const range =
+    settings.sourceMode === "silk"
+      ? paletteLuminanceRange(palette)
+      : imageLuminanceRange(snapshot.data);
   const matrixSize = parseBayerMatrixSize(settings.bayerMatrix);
   const bias = settings.bayerBias;
-  const mode = settings.sourceMode;
   const wantsPosterized = gapFill === "posterize" && settings.bayerGap > 0;
   const posterized = wantsPosterized
     ? context.createImageData(snapshot.width, snapshot.height)
@@ -466,7 +501,8 @@ export function renderPaletteBayerWith(
         const row = (cy * subY + sy) * sampleWidth;
         for (let sx = 0; sx < subX; sx += 1) {
           const index = (row + cx * subX + sx) * 4;
-          const tone = normalizeTone(luminance(data, index), mode, range);
+          // Both modes stretch by `range`: palette range for silk, auto-levels for images.
+          const tone = normalizeTone(luminance(data, index), "silk", range);
           toneSum += tone;
           alphaSum += data[index + 3];
           if (posterized) {

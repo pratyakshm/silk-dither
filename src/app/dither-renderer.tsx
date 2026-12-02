@@ -80,7 +80,8 @@ function useSilkClock(settings: DitherRenderSettings): number {
     };
   }, [animated, speed]);
 
-  return animated ? time : 0;
+  // Drift 0 freezes on the current frame instead of snapping back to the start.
+  return time;
 }
 
 let lastSilkTimeSeconds = 0;
@@ -378,7 +379,7 @@ export async function exportDitherImage(
         height: pixelHeight,
         image,
         settings,
-        timeSeconds: settings.silk.drift > 0 ? exportTimeSeconds : 0,
+        timeSeconds: exportTimeSeconds,
         width: pixelWidth,
       });
       context.save();

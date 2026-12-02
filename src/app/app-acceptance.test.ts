@@ -2359,7 +2359,18 @@ describe("Toolcraft template app acceptance coverage", () => {
 
   it("declares the Dither reference runtime clone mode", () => {
     expect(appTransferMode).toEqual({
-      animationIntent: { mode: "none" },
+      animationIntent: {
+        behaviorCoverage: [
+          "no-user-facing-transport",
+          "no-play-pause",
+          "no-scrub",
+          "no-duration-control",
+          "no-loop-control",
+          "no-export-at-time",
+        ],
+        mode: "autonomous",
+        reason: expect.stringContaining("Silk Drift"),
+      },
       behaviorCoverage: [
         "canvas-sizing",
         "control-mapping",
@@ -2815,7 +2826,12 @@ describe("Toolcraft template app acceptance coverage", () => {
       "Image export browser coverage must decode the exported image and assert actual width/height for selected 2K/4K/8K resolution. Blob size or a clicked button alone does not prove export dimensions.",
     ).toBe(true);
 
-    if (!schemaHasAnimatedProductOutput()) {
+    // docs/toolcraft/schema-reference.md: "autonomous" = decorative self-running output with no
+    // video export. Only timeline/reference animation must ship Export Video.
+    if (
+      !schemaHasAnimatedProductOutput() ||
+      appTransferMode.animationIntent?.mode === "autonomous"
+    ) {
       return;
     }
 

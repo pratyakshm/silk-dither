@@ -234,7 +234,8 @@ function appPerformanceHasInteractionInvalidation(interaction: string): boolean 
 function sourceUsesGpuRenderer(): boolean {
   const appSources = stripJsComments(readFiles(srcDir, /\.(ts|tsx)$/));
 
-  return /getContext\(["']webgl2?["']\)|navigator\.gpu|GPUCanvasContext/.test(appSources);
+  // Accept context attributes: getContext("webgl2", { ... }) is still a real WebGL path.
+  return /getContext\(["']webgl2?["']\s*[,)]|navigator\.gpu|GPUCanvasContext/.test(appSources);
 }
 
 function sourceUsesWebGlLifecycleGuard(): boolean {
@@ -252,7 +253,7 @@ function sourceUsesWebGlLifecycleGuard(): boolean {
 function sourceCreatesWebGlContextInComponentRender(): boolean {
   const appSources = stripJsComments(readFiles(srcDir, /\.(ts|tsx)$/));
   const componentRenderPattern =
-    /function\s+[A-Z]\w*\s*\([^)]*\)\s*{(?![\s\S]{0,600}use(?:Layout)?Effect\s*\()[\s\S]{0,600}\.getContext\(["']webgl2?["']\)/;
+    /function\s+[A-Z]\w*\s*\([^)]*\)\s*{(?![\s\S]{0,600}use(?:Layout)?Effect\s*\()[\s\S]{0,600}\.getContext\(["']webgl2?["']\s*[,)]/;
 
   return componentRenderPattern.test(appSources);
 }
